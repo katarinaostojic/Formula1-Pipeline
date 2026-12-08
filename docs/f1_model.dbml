@@ -1,0 +1,147 @@
+// F1 data warehouse
+
+Table dim_driver {
+  driver_id int [pk, note: 'from the CSV']
+  driver_ref varchar [unique, note: 'e.g. hamilton, same as in the API']
+  code varchar(3) [note: 'not unique (VER, MSC, HAR)']
+  forename varchar
+  surname varchar
+  dob date [ref: > dim_date.full_date]
+  nationality varchar
+}
+
+Table dim_constructor {
+  constructor_id int [pk]
+  constructor_ref varchar [unique]
+  name varchar
+  nationality varchar
+}
+
+Table dim_circuit {
+  circuit_id int [pk]
+  circuit_ref varchar [unique]
+  circuit_name varchar
+  location varchar
+  country varchar
+  lat numeric(9,6)
+  lng numeric(9,6)
+  alt int [null]
+}
+
+Table dim_date {
+  full_date date [pk, note: 'calendar 1969-01-01 to 2023-12-31 (covers driver dates of birth)']
+  year int
+  month int
+  day int
+  quarter int
+  day_of_week int
+}
+
+Table dim_race {
+  race_id int [pk]
+  circuit_id int [ref: > dim_circuit.circuit_id]
+  race_date date [ref: > dim_date.full_date]
+  year int
+  round int
+  race_name varchar
+  race_start_utc timestamptz [note: 'date + time_races, UTC (verified against the API)']
+  fp1_date date [null, note: 'NULL before 2021']
+  fp2_date date [null]
+  fp3_date date [null]
+  quali_date date [null]
+  sprint_date date [null, note: 'only 9 weekends']
+}
+
+Table dim_status {
+  status_id int [pk]
+  status varchar
+  status_group varchar [note: 'our proposal, not in the source']
+}
+
+Table fact_race_result {
+  race_id int [ref: > dim_race.race_id]
+  driver_id int [ref: > dim_driver.driver_id]
+  constructor_id int [ref: > dim_constructor.constructor_id]
+  status_id int [ref: > dim_status.status_id]
+  grid int [note: '0 = pit-lane start']
+  position int [null, note: 'empty for unclassified drivers']
+  position_text varchar(2) [note: 'numbers or R, D, E, N']
+  position_order int
+  points numeric(4,1)
+  laps int
+  milliseconds int [null]
+  fastest_lap int [null]
+  rank int [null, note: '0 in the source becomes NULL']
+  fastest_lap_time_ms int [null, note: 'derived from the text 1:29.187']
+  fastest_lap_speed numeric(6,3) [null]
+
+  indexes {
+    (race_id, driver_id) [pk]
+  }
+}
+
+Table fact_lap_time {
+  race_id int [ref: > dim_race.race_id]
+  driver_id int [ref: > dim_driver.driver_id]
+  lap int
+  position int
+  milliseconds int
+
+  indexes {
+    (race_id, driver_id, lap) [pk]
+  }
+}
+
+Table fact_pit_stop {
+  race_id int [ref: > dim_race.race_id]
+  driver_id int [ref: > dim_driver.driver_id]
+  stop int
+  lap int
+  duration_ms int
+  is_red_flag boolean [default: false, note: 'race interruption, not deleted']
+
+  indexes {
+    (race_id, driver_id, stop) [pk]
+  }
+}
+
+Table fact_driver_standings {
+  race_id int [ref: > dim_race.race_id]
+  driver_id int [ref: > dim_driver.driver_id]
+  points numeric(5,1)
+  position int
+  wins int
+
+  indexes {
+    (race_id, driver_id) [pk]
+  }
+}
+
+Table fact_constructor_standings {
+  race_id int [ref: > dim_race.race_id]
+  constructor_id int [ref: > dim_constructor.constructor_id]
+  points numeric(5,1)
+  position int
+  wins int
+
+  indexes {
+    (race_id, constructor_id) [pk]
+  }
+}
+
+TableGroup dimensions {
+  dim_driver
+  dim_constructor
+  dim_circuit
+  dim_date
+  dim_race
+  dim_status
+}
+
+TableGroup fact_tables {
+  fact_race_result
+  fact_lap_time
+  fact_pit_stop
+  fact_driver_standings
+  fact_constructor_standings
+}
